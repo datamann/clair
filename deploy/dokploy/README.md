@@ -1,9 +1,15 @@
 # Clair 4.9.0 on Dokploy using Quay
 
-This deployment runs Clair in combo mode using your existing PostgreSQL service
-in Dokploy (`clair-postgresql-spebet`). It pulls a prebuilt Clair image from your Quay registry; Dokploy does
-not compile Clair. The existing root `docker-compose.yaml` remains the upstream
-development setup. Deploy `compose.dokploy.yaml` instead.
+Dokploy builds Clair from this branch's `Dockerfile` and runs it in combo mode
+using your existing PostgreSQL service (`clair-postgresql-spebet`). The output
+image does not need to exist in Quay before deployment. The existing root
+`docker-compose.yaml` is the upstream development setup; deploy
+`compose.dokploy.yaml` instead.
+
+`pull_policy: build` makes Compose build the application instead of pulling the
+Clair output image. `image` assigns the result a tag; it does not upload the image.
+The registry hostname is **quay.lab.sbsivertsen.no** (not `sbsivertssen.no`). Update
+any old `CLAIR_IMAGE` value in Dokploy's Environment tab too.
 
 ## Images
 
@@ -11,23 +17,23 @@ development setup. Deploy `compose.dokploy.yaml` instead.
 | --- | --- | --- |
 | Go build stage | `quay.io/projectquay/golang:1.24` | Already on public Quay; mirror if using only your own registry |
 | Clair runtime base | `registry.access.redhat.com/ubi8/ubi-minimal` | Mirror into your Quay registry before building |
-| Dockerfile frontend (build only) | `docker.io/docker/dockerfile:1.7` | Mirror if the build host must pull exclusively from Quay |
-| Clair application | Your Quay `clair:4.9.0` repository | Build from this branch and push |
+| Dockerfile frontend (build only) | `docker.io/docker/dockerfile:1.7` | Mirror into Quay before deployment |
+| Clair application | `quay.lab.sbsivertsen.no/quayadmin/clair:4.9.0` | Built locally by Dokploy; upload is optional |
 
 PostgreSQL is managed separately in Dokploy. This Compose file neither starts a
 database nor creates a database volume. Prefer immutable tags or digests for the
 Clair image in production after validating your selected image.
 
-## Prepare images
+## Prepare base images (one time)
 
-Run these commands in **PowerShell** on a machine with Docker and Buildx installed,
+Run these commands in **PowerShell** on a machine with Docker installed,
 from the repository root. Replace the registry and organization first. Create the
 repositories in Quay and log in with an account or robot with push permission.
 For hosted Quay, set `$quayRegistry = 'quay.io'`.
 
 ```powershell
-$quayRegistry = 'registry.example.no'
-$quayOrganization = 'team'
+$quayRegistry = 'quay.lab.sbsivertsen.no'
+$quayOrganization = 'quayadmin'
 $quayPrefix = "$quayRegistry/$quayOrganization"
 $imagePlatform = 'linux/amd64'
 docker login $quayRegistry
@@ -48,16 +54,13 @@ foreach ($sourceImage in $mirrors.Keys) {
     if ($LASTEXITCODE -ne 0) { throw "Push failed: $sourceImage" }
 }
 
-# Select the Dokploy server's architecture: linux/amd64 or linux/arm64.
-# The custom Dockerfile frontend override avoids a Docker Hub pull during build.
-docker buildx build --platform $imagePlatform --build-arg "BUILD_IMAGE=${quayPrefix}/golang:1.24" --build-arg "RUNTIME_IMAGE=${quayPrefix}/ubi8-minimal:clair-4.9.0" --build-arg "BUILDKIT_SYNTAX=${quayPrefix}/dockerfile:1.7" --build-arg CLAIR_VERSION=v4.9.0 --target final --tag "${quayPrefix}/clair:4.9.0" --push .
 ```
 
-This example assumes an amd64 Linux builder and deployment server (Docker Desktop
-must use Linux containers). For arm64, change the platform before copying and
-building. When cross-compiling between architectures, the Go and Dockerfile
-frontend mirrors also need the builder's native platform. Use separate mirror
-tags or an all-platform copy tool such as Skopeo for that case.
+This example copies amd64 images. For an arm64 Dokploy server, change the platform
+before copying. For mixed architectures, use separate mirror tags or an
+all-platform copy tool such as Skopeo. The Go mirror is optional: the default
+`CLAIR_BUILD_IMAGE` is already hosted on public Quay. Set it to
+`quay.lab.sbsivertsen.no/quayadmin/golang:1.24` to use your own mirror too.
 
 Mirroring requires access to the source registries and permission to push to the
 destination. The Go build also downloads modules from the internet. Running Clair
@@ -71,9 +74,12 @@ layers. Using Quay for images alone does not make this an offline deployment.
 2. Set the Compose path to `compose.dokploy.yaml`. The server needs Docker Compose
    **2.23.1 or newer**, because the configuration uses inline `configs.content`.
 3. Configure registry pull credentials for your Quay registry on the deployment
-   server. Use a robot account with read access to the Clair image.
+   server and builder. Use a robot account with read access to the UBI and
+   Dockerfile frontend mirrors (and the Go mirror, if selected). The build host
+   needs DNS and HTTPS access to `quay.lab.sbsivertsen.no`.
 4. Paste the variables from `deploy/dokploy/env.example` into **Environment** and
-   set the Clair image address and copy the database name, user and password from
+   use the correct registry hostname for the image tag and build input images.
+   Copy the database name, user and password from
    the PostgreSQL service's **Internal Credentials**. The internal host is
    `clair-postgresql-spebet`; the default internal port is 5432. Use an existing,
    dedicated database for Clair, with a role that owns it and can run migrations.
@@ -94,7 +100,9 @@ layers. Using Quay for images alone does not make this an offline deployment.
 
 6. Under **Domains**, route your Clair hostname to service `clair`, container
    port **6060**, with HTTPS. No host ports are published by this Compose file.
-7. Deploy and inspect the Clair logs for successful database migrations, service
+7. Deploy. Dokploy's `docker compose ... up -d --build` now compiles Clair with
+   BuildKit using the root Dockerfile. Inspect the build log first, then the
+   Clair logs for successful database migrations, service
    initialization and updater activity. Initial vulnerability downloads take time;
    a running process does not mean all feeds have finished loading.
 8. Configure backups on the existing PostgreSQL service in Dokploy.
@@ -128,7 +136,7 @@ containing the database settings, image address and PSK, then run:
 
 ```powershell
 docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml config --quiet
-docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml pull
+docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml build clair
 docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml up -d
 docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml logs --tail 100 clair
 ```
@@ -136,6 +144,17 @@ docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml logs --ta
 Use `config --quiet` to avoid printing interpolated secrets. For local testing,
 access the API over the Docker network or temporarily add a loopback-only port
 mapping. The Compose file is designed for Dokploy's domain routing.
+
+## Upload the built Clair image to Quay (optional)
+
+Building on Dokploy creates a local image. To also upload that image, run the
+following in the deployed repository directory on the Docker host after a
+successful build. The account needs push access to `quayadmin/clair`.
+
+```bash
+docker login quay.lab.sbsivertsen.no
+docker compose --env-file .env -f compose.dokploy.yaml push clair
+```
 
 References: [Dokploy Compose](https://docs.dokploy.com/docs/core/docker-compose),
 [Docker configs](https://docs.docker.com/reference/compose-file/configs/),

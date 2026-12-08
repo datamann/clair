@@ -1,9 +1,20 @@
-# Deploy prebuilt images from your Quay registry.
+# Build Clair from this repository on the Dokploy server.
 # See deploy/dokploy/README.md for mirroring, build and deployment instructions.
 # Requires Docker Compose >= 2.23.1 (configs.content); use Compose, not Stack.
 services:
   clair:
-    image: ${CLAIR_IMAGE:?Set CLAIR_IMAGE to your Quay Clair image}
+    image: ${CLAIR_IMAGE:-quay.lab.sbsivertsen.no/quayadmin/clair:4.9.0}
+    # Build even if the output tag does not exist in Quay yet.
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: final
+      args:
+        BUILD_IMAGE: ${CLAIR_BUILD_IMAGE:-quay.io/projectquay/golang:1.24}
+        RUNTIME_IMAGE: ${CLAIR_RUNTIME_IMAGE:-quay.lab.sbsivertsen.no/quayadmin/ubi8-minimal:clair-4.9.0}
+        BUILDKIT_SYNTAX: ${CLAIR_DOCKERFILE_FRONTEND:-quay.lab.sbsivertsen.no/quayadmin/dockerfile:1.7}
+        CLAIR_VERSION: v4.9.0
     restart: unless-stopped
     stop_grace_period: 60s
     environment:

@@ -6,40 +6,21 @@ services:
     image: ${CLAIR_IMAGE:?Set CLAIR_IMAGE to your Quay Clair image}
     restart: unless-stopped
     stop_grace_period: 60s
-    depends_on:
-      postgres:
-        condition: service_healthy
     environment:
       CLAIR_MODE: combo
       CLAIR_CONF: /config/config.yaml
-      # pgx reads this for all three connection strings; the password does not
-      # need to be escaped inside YAML or a PostgreSQL connection string.
+      # All three Clair components use these pgx connection settings.
+      PGHOST: ${POSTGRES_HOST:?Set POSTGRES_HOST to the internal Dokploy database host}
+      PGPORT: ${POSTGRES_PORT:-5432}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB to the existing database name}
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER to the database user}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      PGSSLMODE: ${POSTGRES_SSLMODE:-disable}
     configs:
       - source: clair_config
         target: /config/config.yaml
     expose:
       - "6060"
-    networks:
-      - api
-      - database
-
-  postgres:
-    # Mirror the official docker.io/library/postgres:15 image into Quay.
-    image: ${POSTGRES_IMAGE:?Set POSTGRES_IMAGE to your Quay PostgreSQL 15 mirror}
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: clair
-      POSTGRES_DB: clair
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U clair -d clair"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 20s
     networks:
       - database
 
@@ -58,24 +39,21 @@ configs:
             - quay
             - clairctl
       indexer:
-        connstring: "host=postgres port=5432 user=clair dbname=clair sslmode=disable"
+        connstring: ""
         migrations: true
         scanlock_retry: 10
         layer_scan_concurrency: 5
       matcher:
-        connstring: "host=postgres port=5432 user=clair dbname=clair sslmode=disable"
+        connstring: ""
         migrations: true
         max_conn_pool: 20
       notifier:
-        connstring: "host=postgres port=5432 user=clair dbname=clair sslmode=disable"
+        connstring: ""
         migrations: true
       metrics:
         name: prometheus
 
-volumes:
-  postgres_data:
-
 networks:
-  api:
   database:
-    internal: true
+    external: true
+    name: ${POSTGRES_NETWORK:-dokploy-network}

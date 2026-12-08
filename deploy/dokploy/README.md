@@ -1,7 +1,7 @@
 # Clair 4.9.0 on Dokploy using Quay
 
-This deployment runs Clair in combo mode and PostgreSQL 15, with a persistent
-database volume. It pulls prebuilt images from your Quay registry; Dokploy does
+This deployment runs Clair in combo mode using your existing PostgreSQL service
+in Dokploy (`clair-postgresql-spebet`). It pulls a prebuilt Clair image from your Quay registry; Dokploy does
 not compile Clair. The existing root `docker-compose.yaml` remains the upstream
 development setup. Deploy `compose.dokploy.yaml` instead.
 
@@ -11,14 +11,12 @@ development setup. Deploy `compose.dokploy.yaml` instead.
 | --- | --- | --- |
 | Go build stage | `quay.io/projectquay/golang:1.24` | Already on public Quay; mirror if using only your own registry |
 | Clair runtime base | `registry.access.redhat.com/ubi8/ubi-minimal` | Mirror into your Quay registry before building |
-| Database | `docker.io/library/postgres:15` | Mirror into your Quay registry before deployment |
 | Dockerfile frontend (build only) | `docker.io/docker/dockerfile:1.7` | Mirror if the build host must pull exclusively from Quay |
 | Clair application | Your Quay `clair:4.9.0` repository | Build from this branch and push |
 
-The database mirror must contain the official PostgreSQL image, including its
-entrypoint and `pg_isready`; an arbitrary PostgreSQL image is not interchangeable.
-Keep PostgreSQL on major version 15 for this volume. Prefer immutable tags or
-digests in production after validating your selected images.
+PostgreSQL is managed separately in Dokploy. This Compose file neither starts a
+database nor creates a database volume. Prefer immutable tags or digests for the
+Clair image in production after validating your selected image.
 
 ## Prepare images
 
@@ -38,7 +36,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Registry login failed' }
 # Copy one platform without rebuilding the base images.
 $mirrors = @{
     'registry.access.redhat.com/ubi8/ubi-minimal:latest' = "${quayPrefix}/ubi8-minimal:clair-4.9.0"
-    'docker.io/library/postgres:15' = "${quayPrefix}/postgres:15"
     'quay.io/projectquay/golang:1.24' = "${quayPrefix}/golang:1.24"
     'docker.io/docker/dockerfile:1.7' = "${quayPrefix}/dockerfile:1.7"
 }
@@ -74,17 +71,22 @@ layers. Using Quay for images alone does not make this an offline deployment.
 2. Set the Compose path to `compose.dokploy.yaml`. The server needs Docker Compose
    **2.23.1 or newer**, because the configuration uses inline `configs.content`.
 3. Configure registry pull credentials for your Quay registry on the deployment
-   server. Use a robot account with read access to the Clair and PostgreSQL images.
+   server. Use a robot account with read access to the Clair image.
 4. Paste the variables from `deploy/dokploy/env.example` into **Environment** and
-   replace both image addresses and both secret placeholders.
-5. Generate a database password and a separate base64 PSK, for example:
+   set the Clair image address and copy the database name, user and password from
+   the PostgreSQL service's **Internal Credentials**. The internal host is
+   `clair-postgresql-spebet`; the default internal port is 5432. Use an existing,
+   dedicated database for Clair, with a role that owns it and can run migrations.
+   The database must already exist; Clair creates its tables, not the database.
+5. Set `POSTGRES_NETWORK` to a Docker network shared with the database (default
+   `dokploy-network`). Both services must be on the same Dokploy server/network.
+   If database network isolation is enabled, attach Clair to the database's
+   custom network instead. Generate a separate base64 PSK, for example:
 
    ```powershell
-   # First output: POSTGRES_PASSWORD. Second output: CLAIR_PSK.
+   # Output: CLAIR_PSK. Use the existing password for POSTGRES_PASSWORD.
    $random = [Security.Cryptography.RandomNumberGenerator]::Create()
    $secretBytes = New-Object byte[] 32
-   $random.GetBytes($secretBytes)
-   [BitConverter]::ToString($secretBytes).Replace('-', '').ToLowerInvariant()
    $random.GetBytes($secretBytes)
    [Convert]::ToBase64String($secretBytes)
    $random.Dispose()
@@ -95,18 +97,20 @@ layers. Using Quay for images alone does not make this an offline deployment.
 7. Deploy and inspect the Clair logs for successful database migrations, service
    initialization and updater activity. Initial vulnerability downloads take time;
    a running process does not mean all feeds have finished loading.
-8. Configure backups for the named `postgres_data` volume. Keep the Compose
-   project's identity stable across deployments so it reuses the same volume.
+8. Configure backups on the existing PostgreSQL service in Dokploy.
 
 Clair uses the shared database for indexer and matcher tables. Its notifier database
 is initialized too, but notification delivery stays disabled until a webhook or
 message broker is configured. The diagnostic listener stays on container loopback
 at port 8089; it is not routed through the public domain.
 
-The PostgreSQL password is passed to Clair through `PGPASSWORD`, which pgx reads.
-This avoids embedding it into a connection string. Changing `POSTGRES_PASSWORD`
-after the volume has been initialized does not change the existing database role's
-password; change the role password and the environment together.
+All database connection settings are passed through the standard `PGHOST`,
+`PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `PGSSLMODE` variables, which pgx
+reads when the connection strings are empty. Changing these variables only changes
+Clair's connection settings; it does not change the existing database or role.
+`POSTGRES_SSLMODE=disable` is intended for the internal Docker network; configure
+TLS and certificate trust if your database requires it. Start the database before
+deploying Clair. Clair restarts on failure if the database is temporarily unavailable.
 
 ## API authentication and Quay integration
 
@@ -120,7 +124,7 @@ credentials for pulling images and this scanner PSK serve different purposes.
 ## Validate before deployment
 
 On a machine with Docker, create a local environment file outside the repository
-containing real values for the four variables, then run:
+containing the database settings, image address and PSK, then run:
 
 ```powershell
 docker compose --env-file C:/private/clair.env -f compose.dokploy.yaml config --quiet
@@ -136,4 +140,6 @@ mapping. The Compose file is designed for Dokploy's domain routing.
 References: [Dokploy Compose](https://docs.dokploy.com/docs/core/docker-compose),
 [Docker configs](https://docs.docker.com/reference/compose-file/configs/),
 [Dockerfile frontend override](https://docs.docker.com/build/buildkit/frontend/),
+[Dokploy database connections](https://docs.dokploy.com/docs/core/databases/connection),
+[Dokploy networks](https://docs.dokploy.com/docs/core/networks),
 [Quay Clair configuration](https://docs.redhat.com/en/documentation/red_hat_quay/3.15/html/configure_red_hat_quay/config-fields-optional-intro).

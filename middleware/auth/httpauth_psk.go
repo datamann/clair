@@ -2,12 +2,11 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
-	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/quay/zlog"
 )
 
 // PSK implements the AuthCheck interface.
@@ -28,37 +27,30 @@ func NewPSK(key []byte, issuer []string) (*PSK, error) {
 }
 
 // Check implements AuthCheck
-func (p *PSK) Check(ctx context.Context, r *http.Request) bool {
+func (p *PSK) Check(_ context.Context, r *http.Request) bool {
+	ctx := zlog.ContextWithValues(r.Context(), "component", "middleware/auth/PSK.Check")
+
 	wt, ok := fromHeader(r)
 	if !ok {
-		slog.DebugContext(ctx, "failed to retrieve jwt from header")
-		return false
-	}
-	// Hack for GHSA-vvm8-gf78-28g4/CVE-2026-116586: prevent large inputs.
-	//
-	// What's "large"? Let's just say 4 KiB.
-	// This should be a sufficient mitigation between this check and the fact
-	// that Clair isn't designed to be exposed to arbitrary clients.
-	if size := base64.StdEncoding.DecodedLen(len(wt)); size > 4096 {
-		slog.DebugContext(ctx, "jwt in header too large", "size", size)
+		zlog.Debug(ctx).Msg("failed to retrieve jwt from header")
 		return false
 	}
 	tok, err := jwt.ParseSigned(wt)
 	if err != nil {
-		slog.DebugContext(ctx, "failed to parse jwt", "reason", err)
+		zlog.Debug(ctx).Err(err).Msg("failed to parse jwt")
 		return false
 	}
 	cl := jwt.Claims{}
 	if err := tok.Claims(p.key, &cl); err != nil {
-		slog.DebugContext(ctx, "failed to parse jwt", "reason", err)
+		zlog.Debug(ctx).Err(err).Msg("failed to parse jwt")
 		return false
 	}
 
-	log := slog.With("iss", cl.Issuer)
+	ctx = zlog.ContextWithValues(ctx, "iss", cl.Issuer)
 	if err := cl.ValidateWithLeeway(jwt.Expected{
 		Time: time.Now(),
 	}, 15*time.Second); err != nil {
-		log.DebugContext(ctx, "could not validate claims", "reason", err)
+		zlog.Debug(ctx).Err(err).Msg("could not validate claims")
 		return false
 	}
 
@@ -67,7 +59,7 @@ func (p *PSK) Check(ctx context.Context, r *http.Request) bool {
 			break
 		}
 		if i == len(p.iss)-1 {
-			slog.DebugContext(ctx, "could not verify issuer", "reason", err)
+			zlog.Debug(ctx).Err(err).Msg("could not verify issuer")
 			return false
 		}
 	}

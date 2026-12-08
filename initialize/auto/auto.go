@@ -6,7 +6,8 @@ package auto
 
 import (
 	"context"
-	"log/slog"
+
+	"github.com/quay/zlog"
 )
 
 var msgs = []func(context.Context){}
@@ -17,7 +18,7 @@ func init() {
 	Profiling()
 }
 
-// PrintLogs uses slog to report any messages queued up from the runs of
+// PrintLogs uses zlog to report any messages queued up from the runs of
 // functions since the last call to PrintLogs.
 func PrintLogs(ctx context.Context) {
 	for _, f := range msgs {
@@ -29,13 +30,13 @@ func PrintLogs(ctx context.Context) {
 // DebugLog is a helper to log static strings.
 func debugLog(m string) {
 	msgs = append(msgs, func(ctx context.Context) {
-		slog.DebugContext(ctx, m)
+		zlog.Debug(ctx).Msg(m)
 	})
 }
 
 // InfoLog is a helper to log static strings.
 func infoLog(m string) {
 	msgs = append(msgs, func(ctx context.Context) {
-		slog.InfoContext(ctx, m)
+		zlog.Info(ctx).Msg(m)
 	})
 }

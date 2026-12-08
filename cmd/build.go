@@ -15,8 +15,8 @@ import (
 const (
 	// Needs a length check because GitHub zipballs/tarballs don't do the
 	// describe and just strip the pattern.
-	describe = `$Format:%(describe:match=v4.*)$`
-	revision = `$Format:%h (%cI)$`
+	describe = `v4.9.0`
+	revision = `f6a412ccbf (2025-12-10T10:22:03-08:00)`
 )
 
 var versionInfo = promauto.NewGaugeVec(

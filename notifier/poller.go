@@ -3,10 +3,10 @@ package notifier
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/quay/claircore/libvuln/driver"
+	"github.com/quay/zlog"
 
 	clairerror "github.com/quay/clair/v4/clair-error"
 	"github.com/quay/clair/v4/matcher"
@@ -52,9 +52,12 @@ type Event struct {
 //
 // Cancel ctx to stop the poller.
 func (p *Poller) Poll(ctx context.Context, c chan<- Event) error {
+	ctx = zlog.ContextWithValues(ctx, "component", "notifier/Poller.poll")
+
 	defer close(c)
 	if err := ctx.Err(); err != nil {
-		slog.InfoContext(ctx, "context canceled before polling began")
+		zlog.Info(ctx).
+			Msg("context canceled before polling began")
 		return err
 	}
 
@@ -64,10 +67,12 @@ func (p *Poller) Poll(ctx context.Context, c chan<- Event) error {
 	for {
 		select {
 		case <-ctx.Done():
-			slog.InfoContext(ctx, "context canceled; polling ended")
+			zlog.Info(ctx).
+				Msg("context canceled. polling ended")
 			return ctx.Err()
 		case <-t.C:
-			slog.DebugContext(ctx, "poll interval tick")
+			zlog.Debug(ctx).
+				Msg("poll interval tick")
 			p.onTick(ctx, c)
 		}
 	}
@@ -76,21 +81,25 @@ func (p *Poller) Poll(ctx context.Context, c chan<- Event) error {
 // OnTick retrieves the latest update operations for all known updaters and
 // delivers an event if notification creation is necessary.
 func (p *Poller) onTick(ctx context.Context, c chan<- Event) {
+	ctx = zlog.ContextWithValues(ctx, "component", "notifier/Poller.onTick")
+
 	latest, err := p.differ.LatestUpdateOperations(ctx, driver.VulnerabilityKind)
 	if err != nil {
-		slog.WarnContext(ctx, "client error retrieving latest update operations",
-			"reason", err)
+		zlog.Error(ctx).
+			Err(err).
+			Msg("client error retrieving latest update operations. backing off until next interval")
 		return
 	}
 
 	for updater, uo := range latest {
-		log := slog.With("updater", updater)
+		ctx := zlog.ContextWithValues(ctx, "updater", updater)
 		if len(uo) == 0 {
-			log.DebugContext(ctx, "received 0 update operations after polling Matcher")
+			zlog.Debug(ctx).
+				Msg("received 0 update operations after polling Matcher")
 			return // Should this be a continue?
 		}
 		latest := uo[0]
-		log = log.With("UOID", latest.Ref)
+		ctx = zlog.ContextWithValues(ctx, "UOID", latest.Ref.String())
 		// confirm notifications were never created for this UOID.
 		var errNoReceipt *clairerror.ErrNoReceipt
 		_, err := p.store.ReceiptByUOID(ctx, latest.Ref)
@@ -102,13 +111,15 @@ func (p *Poller) onTick(ctx context.Context, c chan<- Event) {
 			select {
 			case c <- e:
 			default:
-				log.WarnContext(ctx, "could not deliver event to channel; skipping updater")
+				zlog.Warn(ctx).
+					Msg("could not deliver event to channel. skipping updater now")
 			}
 			continue
 		}
 		if err != nil {
-			log.WarnContext(ctx, "received error getting receipt by UOID",
-				"reason", err)
+			zlog.Error(ctx).
+				Err(err).
+				Msg("received error getting receipt by UOID. backing off till next tick")
 			return
 		}
 	}

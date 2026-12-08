@@ -2,11 +2,11 @@ package httptransport
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/quay/zlog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
@@ -92,14 +92,15 @@ func (m *wrapper) init(name string) {
 }
 
 func (m *wrapper) wrap(tag string, h http.Handler) http.Handler {
-	// Stack all these metrics handlers.
-	h = promhttp.InstrumentHandlerCounter(m.RequestCount.MustCurryWith(prometheus.Labels{"handler": tag}),
-		promhttp.InstrumentHandlerRequestSize(m.RequestSize.MustCurryWith(prometheus.Labels{"handler": tag}),
-			promhttp.InstrumentHandlerResponseSize(m.ResponseSize.MustCurryWith(prometheus.Labels{"handler": tag}),
-				promhttp.InstrumentHandlerDuration(m.RequestDuration.MustCurryWith(prometheus.Labels{"handler": tag}),
-					promhttp.InstrumentHandlerInFlight(m.InFlight.WithLabelValues(tag),
-						catchAbort(h))))))
-	return otelhttp.NewHandler(h, tag)
+	// Add the route tag for traces
+	return otelhttp.WithRouteTag(tag,
+		// Stack all these metrics handlers.
+		promhttp.InstrumentHandlerCounter(m.RequestCount.MustCurryWith(prometheus.Labels{"handler": tag}),
+			promhttp.InstrumentHandlerRequestSize(m.RequestSize.MustCurryWith(prometheus.Labels{"handler": tag}),
+				promhttp.InstrumentHandlerResponseSize(m.ResponseSize.MustCurryWith(prometheus.Labels{"handler": tag}),
+					promhttp.InstrumentHandlerDuration(m.RequestDuration.MustCurryWith(prometheus.Labels{"handler": tag}),
+						promhttp.InstrumentHandlerInFlight(m.InFlight.WithLabelValues(tag),
+							catchAbort(h)))))))
 }
 
 func (m *wrapper) wrapFunc(tag string, h http.HandlerFunc) http.Handler {
@@ -119,8 +120,9 @@ func catchAbort(h http.Handler) http.Handler {
 				return
 			}
 			w.WriteHeader(http.StatusInternalServerError)
-			slog.WarnContext(r.Context(), "handler panicked; please file a bug",
-				"panic", rec)
+			zlog.Warn(r.Context()).
+				Interface("panic", rec).
+				Msg("handler panicked; please file a bug")
 		}()
 		h.ServeHTTP(w, r)
 	})

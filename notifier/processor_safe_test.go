@@ -3,13 +3,12 @@ package notifier
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/quay/claircore/libvuln/driver"
-	"github.com/quay/claircore/test"
+	"github.com/quay/zlog"
 
 	clairerror "github.com/quay/clair/v4/clair-error"
 	"github.com/quay/clair/v4/matcher"
@@ -20,7 +19,7 @@ var (
 	start              = time.Now()
 	processorUpdateOps = map[string][]driver.UpdateOperation{
 		// the array will be sorted by newest UO
-		testUpdater: {
+		testUpdater: []driver.UpdateOperation{
 			{
 				Ref:         uuid.New(),
 				Date:        start,
@@ -50,7 +49,7 @@ func TestProcessorSafe(t *testing.T) {
 // testSafe confirms when all safety guards pass the processor will
 // create notifications.
 func testSafe(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	sm := &MockStore{
 		ReceiptByUOID_: func(ctx context.Context, id uuid.UUID) (Receipt, error) {
 			return Receipt{}, &clairerror.ErrNoReceipt{}
@@ -69,7 +68,7 @@ func testSafe(t *testing.T) {
 		updater: testUpdater,
 		uo:      processorUpdateOps[testUpdater][0],
 	}
-	b, _ := p.safe(ctx, slog.Default(), e)
+	b, _ := p.safe(ctx, e)
 	if !b {
 		t.Fatalf("got: %v, want: %v", b, true)
 	}
@@ -77,7 +76,7 @@ func testSafe(t *testing.T) {
 
 // testUnsafeStoreErr confirms notifications will not be created if Store is returning an error.
 func testUnsafeStoreErr(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	sm := &MockStore{
 		ReceiptByUOID_: func(ctx context.Context, id uuid.UUID) (Receipt, error) {
 			return Receipt{}, fmt.Errorf("expected")
@@ -98,7 +97,7 @@ func testUnsafeStoreErr(t *testing.T) {
 		updater: testUpdater,
 		uo:      processorUpdateOps[testUpdater][0],
 	}
-	b, _ := p.safe(ctx, slog.Default(), e)
+	b, _ := p.safe(ctx, e)
 	if b {
 		t.Fatalf("got: %v, want: %v", b, false)
 	}
@@ -106,7 +105,7 @@ func testUnsafeStoreErr(t *testing.T) {
 
 // testUnsafeMatcherErr confirms notifications will not be created if Matcher is returning an error.
 func testUnsafeMatcherErr(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	sm := &MockStore{
 		ReceiptByUOID_: func(ctx context.Context, id uuid.UUID) (Receipt, error) {
 			return Receipt{}, &clairerror.ErrNoReceipt{}
@@ -127,7 +126,7 @@ func testUnsafeMatcherErr(t *testing.T) {
 		updater: testUpdater,
 		uo:      processorUpdateOps[testUpdater][0],
 	}
-	b, _ := p.safe(ctx, slog.Default(), e)
+	b, _ := p.safe(ctx, e)
 	if b {
 		t.Fatalf("got: %v, want: %v", b, false)
 	}
@@ -136,7 +135,7 @@ func testUnsafeMatcherErr(t *testing.T) {
 // testSafeStaleUOID confirms the guard against creating stale notifications
 // works correctly.
 func testUnsafeStaleUOID(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	sm := &MockStore{
 		ReceiptByUOID_: func(ctx context.Context, id uuid.UUID) (Receipt, error) {
 			return Receipt{}, &clairerror.ErrNoReceipt{}
@@ -158,7 +157,7 @@ func testUnsafeStaleUOID(t *testing.T) {
 		uo:      processorUpdateOps[testUpdater][1],
 	}
 
-	b, _ := p.safe(ctx, slog.Default(), e)
+	b, _ := p.safe(ctx, e)
 	if b {
 		t.Fatalf("got: %v, want: %v", b, false)
 	}
@@ -167,7 +166,7 @@ func testUnsafeStaleUOID(t *testing.T) {
 // testUnsafeDuplications confirms the guard against creating
 // duplicate notifications works correctly.
 func testUnsafeDuplications(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	sm := &MockStore{
 		ReceiptByUOID_: func(ctx context.Context, id uuid.UUID) (Receipt, error) {
 			return Receipt{}, nil
@@ -188,7 +187,7 @@ func testUnsafeDuplications(t *testing.T) {
 		updater: testUpdater,
 		uo:      processorUpdateOps[testUpdater][0],
 	}
-	b, _ := p.safe(ctx, slog.Default(), e)
+	b, _ := p.safe(ctx, e)
 	if b {
 		t.Fatalf("got: %v, want: %v", b, false)
 	}

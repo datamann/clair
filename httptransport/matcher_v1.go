@@ -3,7 +3,6 @@ package httptransport
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptrace"
 	"path"
@@ -15,6 +14,7 @@ import (
 	"github.com/quay/claircore"
 	indexerController "github.com/quay/claircore/indexer/controller"
 	"github.com/quay/claircore/libvuln/driver"
+	"github.com/quay/zlog"
 	oteltrace "go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -76,16 +76,18 @@ func (h *MatcherV1) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, nil):
 		case errors.Is(err, http.ErrNotSupported): // Skip
 		default:
-			slog.WarnContext(ctx, "unable to flush http response",
-				"reason", err)
+			zlog.Warn(ctx).
+				Err(err).
+				Msg("unable to flush http response")
 		}
-		slog.InfoContext(ctx, "handled HTTP request",
-			"remote_addr", r.RemoteAddr,
-			"method", r.Method,
-			"request_uri", r.RequestURI,
-			"status", status,
-			"written", length,
-			"duration", time.Since(start))
+		zlog.Info(ctx).
+			Str("remote_addr", r.RemoteAddr).
+			Str("method", r.Method).
+			Str("request_uri", r.RequestURI).
+			Int("status", status).
+			Int64("written", length).
+			Dur("duration", time.Since(start)).
+			Msg("handled HTTP request")
 	}()
 	h.inner.ServeHTTP(w, r)
 }
@@ -93,7 +95,9 @@ func (h *MatcherV1) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // TODO(hank) All of these handlers need to do content negotiation.
 
 func (h *MatcherV1) vulnerabilityReport(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := zlog.ContextWithValues(r.Context(),
+		"component", "httptransport/MatcherV1.vulnerabilityReport")
+
 	if r.Method != http.MethodGet {
 		apiError(ctx, w, http.StatusMethodNotAllowed, "endpoint only allows GET")
 	}
@@ -145,7 +149,9 @@ func (h *MatcherV1) vulnerabilityReport(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *MatcherV1) updateDiffHandler(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := zlog.ContextWithValues(r.Context(),
+		"component", "httptransport/MatcherV1.updateDiffHandler")
+
 	if r.Method != http.MethodGet {
 		apiError(ctx, w, http.StatusMethodNotAllowed, "endpoint only allows GET")
 	}
@@ -181,7 +187,9 @@ func (h *MatcherV1) updateDiffHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *MatcherV1) updateOperationHandlerGet(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := zlog.ContextWithValues(r.Context(),
+		"component", "httptransport/MatcherV1.updateOperationHandlerGet")
+
 	switch r.Method {
 	case http.MethodGet:
 	default:
@@ -228,7 +236,8 @@ func (h *MatcherV1) updateOperationHandlerGet(w http.ResponseWriter, r *http.Req
 }
 
 func (h *MatcherV1) updateOperationHandlerDelete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := zlog.ContextWithValues(r.Context(),
+		"component", "httptransport/MatcherV1.updateOperationHandlerDelete")
 	switch r.Method {
 	case http.MethodDelete:
 	default:
@@ -239,7 +248,7 @@ func (h *MatcherV1) updateOperationHandlerDelete(w http.ResponseWriter, r *http.
 	id := filepath.Base(path)
 	uuid, err := uuid.Parse(id)
 	if err != nil {
-		slog.WarnContext(ctx, "could not deserialize manifest", "reason", err)
+		zlog.Warn(ctx).Err(err).Msg("could not deserialize manifest")
 		apiError(ctx, w, http.StatusBadRequest, "could not deserialize manifest: %v", err)
 	}
 

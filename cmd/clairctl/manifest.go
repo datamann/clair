@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/quay/claircore"
+	"github.com/quay/zlog"
 	"github.com/urfave/cli/v2"
 	"golang.org/x/sync/errgroup"
 
@@ -29,7 +29,7 @@ var ManifestCmd = &cli.Command{
 
 func manifestAction(c *cli.Context) error {
 	ctx := c.Context
-	slog.DebugContext(ctx, "manifest")
+	zlog.Debug(ctx).Msg("manifest")
 	args := c.Args()
 	if args.Len() == 0 {
 		return errors.New("missing needed arguments")
@@ -49,15 +49,19 @@ func manifestAction(c *cli.Context) error {
 
 	for i := 0; i < args.Len(); i++ {
 		name := args.Get(i)
-		l := slog.With("name", name)
-		l.DebugContext(ctx, "fetching")
+		zlog.Debug(ctx).Str("name", name).Msg("fetching")
 		eg.Go(func() error {
 			m, err := Inspect(ctx, name)
 			if err != nil {
-				l.DebugContext(ctx, "inspect failure", "reason", err)
+				zlog.Debug(ctx).
+					Str("name", name).
+					Err(err).
+					Send()
 				return err
 			}
-			l.DebugContext(ctx, "ok")
+			zlog.Debug(ctx).
+				Str("name", name).
+				Msg("ok")
 			result <- m
 			return nil
 		})
@@ -97,16 +101,19 @@ func Inspect(ctx context.Context, r string) (*claircore.Manifest, error) {
 		return nil, err
 	}
 	out := claircore.Manifest{Hash: ccd}
-	log := slog.With("ref", r)
-	log.DebugContext(ctx, "found manifest",
-		"digest", ccd)
+	zlog.Debug(ctx).
+		Str("ref", r).
+		Stringer("digest", ccd).
+		Msg("found manifest")
 
 	ls, err := img.Layers()
 	if err != nil {
 		return nil, err
 	}
-	log.DebugContext(ctx, "found layers",
-		"count", len(ls))
+	zlog.Debug(ctx).
+		Str("ref", r).
+		Int("count", len(ls)).
+		Msg("found layers")
 
 	repo := ref.Context()
 	rURL := url.URL{
@@ -144,10 +151,11 @@ func Inspect(ctx context.Context, r string) (*claircore.Manifest, error) {
 		}
 		res.Body.Close()
 		if res.StatusCode != http.StatusPartialContent {
-			log.WarnContext(ctx, "server might not support requests with Range HTTP header",
-				"statuscode", res.StatusCode,
-				"len", int(res.ContentLength),
-				"url", u)
+			zlog.Warn(ctx).
+				Int("statuscode", res.StatusCode).
+				Int("len", int(res.ContentLength)).
+				Str("url", u.String()).
+				Msg("server might not support requests with Range HTTP header")
 		}
 
 		res.Request.Header.Del("User-Agent")

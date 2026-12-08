@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
-	"github.com/quay/claircore/test"
+	"github.com/quay/zlog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.opentelemetry.io/otel/trace/noop"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/quay/clair/v4/internal/httputil"
 	"github.com/quay/clair/v4/notifier"
@@ -22,21 +22,21 @@ import (
 
 // TestUpdateOperationHandler is a parallel harness for testing a UpdateOperation handler.
 func TestNotificationsHandler(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	t.Run("Methods", testNotificationsHandlerMethods(ctx))
 	t.Run("Get", testNotificationHandlerGet(ctx))
 	t.Run("GetParams", testNotificationHandlerGetParams(ctx))
 	t.Run("Delete", testNotificationHandlerDelete(ctx))
 }
 
-var notifierTraceOpt = otelhttp.WithTracerProvider(noop.NewTracerProvider())
+var notifierTraceOpt = otelhttp.WithTracerProvider(trace.NewNoopTracerProvider())
 
 // testNotificationHandlerDelete confirms the handler performs a delete
 // correctly
 func testNotificationHandlerDelete(ctx context.Context) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		noteID := uuid.New()
 
 		nm := &service.Mock{
@@ -71,7 +71,7 @@ func testNotificationHandlerDelete(ctx context.Context) func(*testing.T) {
 func testNotificationHandlerGet(ctx context.Context) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		var (
 			nextID     = uuid.New()
 			inPageWant = notifier.Page{
@@ -130,7 +130,7 @@ func testNotificationHandlerGet(ctx context.Context) func(*testing.T) {
 func testNotificationHandlerGetParams(ctx context.Context) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		const (
 			pageSizeParam = "100"
 			pageParam     = "10"
@@ -195,7 +195,7 @@ func testNotificationHandlerGetParams(ctx context.Context) func(*testing.T) {
 func testNotificationsHandlerMethods(ctx context.Context) func(*testing.T) {
 	return func(t *testing.T) {
 		t.Parallel()
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		h, err := NewNotificationV1(ctx, `/notifier/api/v1/`, &service.Mock{}, notifierTraceOpt)
 		if err != nil {
 			t.Error(err)

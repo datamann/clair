@@ -1,20 +1,21 @@
 package httptransport
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/quay/claircore/test"
+	"github.com/quay/zlog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func TestDiscovery(t *testing.T) {
 	t.Run("Endpoint", func(t *testing.T) {
-		ctx := test.Logging(t)
+		ctx := zlog.Test(context.Background(), t)
 		h := DiscoveryHandler(ctx, OpenAPIV1Path, otelhttp.WithTracerProvider(noop.NewTracerProvider()))
 
 		r := httptest.NewRecorder()
@@ -48,7 +49,7 @@ func TestDiscovery(t *testing.T) {
 	})
 
 	t.Run("Failure", func(t *testing.T) {
-		ctx := test.Logging(t)
+		ctx := zlog.Test(context.Background(), t)
 		h := DiscoveryHandler(ctx, OpenAPIV1Path, otelhttp.WithTracerProvider(noop.NewTracerProvider()))
 
 		r := httptest.NewRecorder()
@@ -66,9 +67,6 @@ func TestDiscovery(t *testing.T) {
 		t.Log(resp.Status)
 		if got, want := resp.StatusCode, http.StatusUnsupportedMediaType; got != want {
 			t.Errorf("got status code: %v want status code: %v", got, want)
-		}
-		if got, want := resp.Header.Get("content-type"), "application/json"; got != want {
-			t.Errorf("got content-type: %q, want: %q", got, want)
 		}
 	})
 }

@@ -11,11 +11,11 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	"github.com/quay/claircore/test"
+	"github.com/quay/zlog"
 )
 
 func TestMetric(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := zlog.Test(context.Background(), t)
 	want := strings.NewReader(`
 # HELP clair_http_test_request_total A total count of http requests for the given path
 # TYPE clair_http_test_request_total counter

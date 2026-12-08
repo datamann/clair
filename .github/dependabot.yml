@@ -16,7 +16,7 @@ updates:
     groups:
       otel:
         patterns:
-          - "go.opentelemetry.io/*"
+          - "go.opentelemetry.io/otel/*"
       golang-x:
         patterns:
           - "golang.org/x/*"
@@ -32,7 +32,7 @@ updates:
     groups:
       otel:
         patterns:
-          - "go.opentelemetry.io/*"
+          - "go.opentelemetry.io/otel/*"
       golang-x:
         patterns:
           - "golang.org/x/*"

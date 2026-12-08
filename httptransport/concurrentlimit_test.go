@@ -9,14 +9,15 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/quay/claircore/test"
+	"github.com/quay/zlog"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/quay/clair/v4/internal/httputil"
 )
 
 func TestConcurrentRequests(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := context.Background()
+	ctx = zlog.Test(ctx, t)
 	sem := semaphore.NewWeighted(1)
 	// Ret controls when the http server returns.
 	// Ready is strobed once the first request is seen.

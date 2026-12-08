@@ -13,16 +13,17 @@ import (
 
 	"github.com/quay/claircore"
 	"github.com/quay/claircore/pkg/tarfs"
-	"github.com/quay/claircore/test"
+	"github.com/quay/zlog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.opentelemetry.io/otel/trace/noop"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/quay/clair/v4/indexer"
 	"github.com/quay/clair/v4/internal/httputil"
 )
 
 func TestIndexReportBadLayer(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := context.Background()
+	ctx = zlog.Test(ctx, t)
 
 	i := &indexer.Mock{
 		State_: func(ctx context.Context) (string, error) {
@@ -32,7 +33,7 @@ func TestIndexReportBadLayer(t *testing.T) {
 			return nil, tarfs.ErrFormat
 		},
 	}
-	v1, err := NewIndexerV1(ctx, "", i, otelhttp.WithTracerProvider(noop.NewTracerProvider()))
+	v1, err := NewIndexerV1(ctx, "", i, otelhttp.WithTracerProvider(trace.NewNoopTracerProvider()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestIndexReportBadLayer(t *testing.T) {
 	srv.Start()
 	defer srv.Close()
 	t.Run("Report", func(t *testing.T) {
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		const path = `/index_report`
 		t.Run("POST", func(t *testing.T) {
 			const body = `{"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000",` +
@@ -64,7 +65,8 @@ func TestIndexReportBadLayer(t *testing.T) {
 }
 
 func TestIndexerV1(t *testing.T) {
-	ctx := test.Logging(t)
+	ctx := context.Background()
+	ctx = zlog.Test(ctx, t)
 
 	digest := claircore.MustParseDigest("sha256:0000000000000000000000000000000000000000000000000000000000000000")
 	i := &indexer.Mock{
@@ -93,7 +95,7 @@ func TestIndexerV1(t *testing.T) {
 		},
 	}
 
-	v1, err := NewIndexerV1(ctx, "", i, otelhttp.WithTracerProvider(noop.NewTracerProvider()))
+	v1, err := NewIndexerV1(ctx, "", i, otelhttp.WithTracerProvider(trace.NewNoopTracerProvider()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestIndexerV1(t *testing.T) {
 	defer srv.Close()
 
 	t.Run("State", func(t *testing.T) {
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		const path = `/index_state`
 		t.Run("GET", func(t *testing.T) {
 			req, err := httputil.NewRequestWithContext(ctx, http.MethodGet, srv.URL+path, nil)
@@ -122,7 +124,7 @@ func TestIndexerV1(t *testing.T) {
 		})
 	})
 	t.Run("Report", func(t *testing.T) {
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		const path = `/index_report`
 		t.Run("POST", func(t *testing.T) {
 			const body = `{"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000",` +
@@ -183,7 +185,7 @@ func TestIndexerV1(t *testing.T) {
 		})
 	})
 	t.Run("ReportOne", func(t *testing.T) {
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		const path = `/index_report/sha256:0000000000000000000000000000000000000000000000000000000000000000`
 		t.Run("DELETE", func(t *testing.T) {
 			req, err := httputil.NewRequestWithContext(ctx, http.MethodDelete, srv.URL+path, nil)
@@ -217,7 +219,7 @@ func TestIndexerV1(t *testing.T) {
 		})
 	})
 	t.Run("AffectedManifests", func(t *testing.T) {
-		ctx := test.Logging(t, ctx)
+		ctx := zlog.Test(ctx, t)
 		const path = `/internal/affected_manifest/`
 		t.Run("POST", func(t *testing.T) {
 			const body = `{"vulnerabilities":[]}`

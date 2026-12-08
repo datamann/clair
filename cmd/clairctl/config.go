@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 
+	"github.com/quay/zlog"
 	"github.com/urfave/cli/v2"
-	"go.yaml.in/yaml/v3"
+	"gopkg.in/yaml.v3"
 )
 
 var CheckConfigCmd = &cli.Command{
@@ -46,12 +46,12 @@ Again:
 		j.SetIndent("", "\t")
 		enc = j
 	case "yaml":
-		slog.WarnContext(ctx, "some values do no round-trip the yaml encoder correctly -- make sure to consult the documentation")
+		zlog.Warn(ctx).Msg("some values do no round-trip the yaml encoder correctly -- make sure to consult the documentation")
 		y := yaml.NewEncoder(os.Stdout)
 		y.SetIndent(2)
 		enc = y
 	default:
-		slog.InfoContext(ctx, "unknown 'out' kind, using 'json'", "out", v)
+		zlog.Info(ctx).Str("out", v).Msg("unknown 'out' kind, using 'json'")
 		c.Set("out", "json")
 		goto Again
 	}

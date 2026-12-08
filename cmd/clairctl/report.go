@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"log/slog"
 	"os"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/quay/claircore"
+	"github.com/quay/zlog"
 	"github.com/urfave/cli/v2"
 	"golang.org/x/sync/errgroup"
 
@@ -79,20 +79,20 @@ func (o *outFmt) String() string {
 func (o *outFmt) Formatter(ctx context.Context, w io.WriteCloser) Formatter {
 	switch o.fmt {
 	case "", "text":
-		slog.DebugContext(ctx, "using text output")
+		zlog.Debug(ctx).Msg("using text output")
 		r, err := newTextFormatter(w)
 		if err != nil {
 			panic(err)
 		}
 		return r
 	case "json":
-		slog.DebugContext(ctx, "using json output")
+		zlog.Debug(ctx).Msg("using json output")
 		return &jsonFormatter{
 			enc: codec.GetEncoder(w),
 			c:   w,
 		}
 	case "xml":
-		slog.DebugContext(ctx, "using xml output")
+		zlog.Debug(ctx).Msg("using xml output")
 		return &xmlFormatter{
 			enc: xml.NewEncoder(w),
 			c:   w,
@@ -169,16 +169,20 @@ func reportAction(c *cli.Context) error {
 
 	for i := 0; i < args.Len(); i++ {
 		ref := args.Get(i)
-		log := slog.With("ref", ref)
-		log.DebugContext(ctx, "fetching")
+		ctx := zlog.ContextWithValues(ctx, "ref", ref)
+		zlog.Debug(ctx).
+			Msg("fetching")
 		eg.Go(func() error {
 			d, err := resolveRef(ctx, ref)
 			if err != nil {
-				log.DebugContext(ctx, "unable to resolve ref", "reason", err)
+				zlog.Debug(ctx).
+					Err(err).
+					Send()
 				return err
 			}
-			log := log.With("digest", d)
-			log.DebugContext(ctx, "found manifest")
+			ctx := zlog.ContextWithValues(ctx, "digest", d.String())
+			zlog.Debug(ctx).
+				Msg("found manifest")
 
 			// This bit is tricky:
 			//
@@ -192,25 +196,29 @@ func reportAction(c *cli.Context) error {
 			if ct > 20 {
 				return errors.New("too many attempts")
 			}
-			log.DebugContext(ctx, "requesting index_report",
-				"attempt", ct)
+			zlog.Debug(ctx).
+				Int("attempt", ct).
+				Msg("requesting index_report")
 			err = cc.IndexReport(ctx, d, m)
 			switch {
 			case err == nil:
 			case errors.Is(err, errNeedManifest):
 				if c.Bool("novel") {
-					log.DebugContext(ctx, "manifest already known, skipping upload")
+					zlog.Debug(ctx).
+						Msg("manifest already known, skipping upload")
 					break
 				}
 				fallthrough
 			case errors.Is(err, errNovelManifest):
 				m, err = Inspect(ctx, ref)
 				if err != nil {
-					log.DebugContext(ctx, "manifest error",
-						"reason", err)
+					zlog.Debug(ctx).
+						Err(err).
+						Msg("manifest error")
 					if keepgoing {
-						log.InfoContext(ctx, "ignoring manifest error",
-							"reason", err)
+						zlog.Info(ctx).
+							Err(err).
+							Msg("ignoring manifest error")
 						return nil
 					}
 					return err
@@ -218,8 +226,9 @@ func reportAction(c *cli.Context) error {
 				ct++
 				goto Again
 			default:
-				log.DebugContext(ctx, "index error",
-					"reason", err)
+				zlog.Debug(ctx).
+					Err(err).
+					Msg("index error")
 				if keepgoing {
 					return nil
 				}

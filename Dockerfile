@@ -16,7 +16,9 @@
 
 ARG GOTOOLCHAIN=local
 ARG GO_VERSION=1.24
-FROM --platform=$BUILDPLATFORM quay.io/projectquay/golang:${GO_VERSION} AS build
+ARG BUILD_IMAGE=quay.io/projectquay/golang:${GO_VERSION}
+ARG RUNTIME_IMAGE=registry.access.redhat.com/ubi8/ubi-minimal
+FROM --platform=$BUILDPLATFORM ${BUILD_IMAGE} AS build
 WORKDIR /build
 RUN --mount=type=cache,target=/root/.cache/go-build \
 	--mount=type=cache,target=/go/pkg/mod \
@@ -64,7 +66,7 @@ go build \
 FROM scratch AS ctl
 COPY --from=build /out/bin/clairctl* /
 
-FROM registry.access.redhat.com/ubi8/ubi-minimal AS final
+FROM ${RUNTIME_IMAGE} AS final
 ENTRYPOINT ["/usr/bin/clair"]
 VOLUME /config
 EXPOSE 6060
